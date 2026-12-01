@@ -58,7 +58,35 @@ def policy_queue(obs: Obs, mem: dict) -> int:
       * a burst that lasts less than one cold start
       * scaling down too eagerly, then paying the cold start again
     """
-    raise NotImplementedError("TODO: section 2, stage 6")
+    if obs.capacity <= 0:
+        return MIN_WORKERS
+
+    current = max(MIN_WORKERS, obs.ready + obs.starting)
+    previous_t = mem.get("sample_t")
+    previous_waiting = mem.get("sample_waiting")
+    interval = max(1, obs.t - previous_t) if previous_t is not None else DECIDE_EVERY
+
+    if obs.waiting <= 0:
+        # Keep workers through short gaps and scale down gradually after idle time.
+        mem.setdefault("idle_since", obs.t)
+        mem["sample_t"], mem["sample_waiting"] = obs.t, 0
+        if obs.t - mem["idle_since"] < 30 or current <= MIN_WORKERS:
+            return current
+        return max(MIN_WORKERS, current - 1)
+
+    mem.pop("idle_since", None)
+    delta_waiting = 0 if previous_waiting is None else obs.waiting - previous_waiting
+    mem["sample_t"], mem["sample_waiting"] = obs.t, obs.waiting
+
+    # Estimate arrivals from queue growth and the capacity already consumed. Add
+    # backlog capacity over a cold-start window; starting workers count toward
+    # the target even though they cannot serve yet.
+    arrival_rate = max(0.0, obs.ready * obs.capacity + delta_waiting / interval)
+    backlog_workers = math.ceil(
+        obs.waiting / (obs.capacity * max(DECIDE_EVERY, obs.cold_s, 1.0))
+    )
+    desired = math.ceil(arrival_rate / obs.capacity) + backlog_workers
+    return min(MAX_WORKERS, max(current, MIN_WORKERS, desired))
 
 
 POLICIES = {"cpu": policy_cpu, "queue": policy_queue}

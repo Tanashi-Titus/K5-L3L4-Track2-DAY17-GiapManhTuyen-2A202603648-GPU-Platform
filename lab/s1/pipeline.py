@@ -20,6 +20,7 @@ import torch
 import torch.nn.functional as F
 import torchvision
 import torchvision.transforms as T
+from contextlib import nullcontext
 from PIL import Image
 
 from lab.common import DATA
@@ -65,13 +66,25 @@ def infer_loader():
 
 def train_one_epoch(model, opt, loader, device) -> list[float]:
     model.train()
+    use_amp = device.type == "cuda"
+    if use_amp:
+        model.to(memory_format=torch.channels_last)
+    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
     losses = []
     for step, (x, y) in enumerate(loader):
-        x, y = x.to(device), y.to(device)
-        loss = F.cross_entropy(model(x), y)
-        opt.zero_grad()
-        loss.backward()
-        opt.step()
+        if use_amp:
+            x = x.to(device, memory_format=torch.channels_last)
+        else:
+            x = x.to(device)
+        y = y.to(device)
+        amp_context = (torch.autocast(device_type="cuda", dtype=torch.float16)
+                       if use_amp else nullcontext())
+        opt.zero_grad(set_to_none=True)
+        with amp_context:
+            loss = F.cross_entropy(model(x), y)
+        scaler.scale(loss).backward()
+        scaler.step(opt)
+        scaler.update()
         losses.append(loss.item())
         if step % 100 == 0:
             print(f"  step {step:4d}  loss {np.mean(losses[-100:]):.3f}")
@@ -79,9 +92,16 @@ def train_one_epoch(model, opt, loader, device) -> list[float]:
 
 
 def prepare_for_inference(model, device):
-    return model.to(device).eval()
+    model = model.to(device).eval()
+    if device.type == "cuda":
+        model = model.to(memory_format=torch.channels_last)
+    return model
 
 
 @torch.no_grad()
 def infer_step(model, x):
+    if x.is_cuda:
+        x = x.contiguous(memory_format=torch.channels_last)
+        with torch.autocast(device_type="cuda", dtype=torch.float16):
+            return model(x)
     return model(x)

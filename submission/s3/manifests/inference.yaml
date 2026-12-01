@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parcelsnap-inference
+  labels:
+    app: parcelsnap-inference
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: parcelsnap-inference
+  template:
+    metadata:
+      labels:
+        app: parcelsnap-inference
+    spec:
+      containers:
+        - name: classifier
+          image: example.invalid/parcelsnap-inference:1.0
+          ports:
+            - name: http
+              containerPort: 8081
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+              nvidia.com/gpu: 1
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+              nvidia.com/gpu: 1
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 2
+            failureThreshold: 15
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: parcelsnap-inference
+spec:
+  selector:
+    app: parcelsnap-inference
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http

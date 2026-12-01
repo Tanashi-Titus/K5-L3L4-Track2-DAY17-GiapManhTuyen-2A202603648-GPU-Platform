@@ -1,0 +1,5 @@
+# Section 2 · saved before matrix measurement; do not edit after measuring.
+n_workers: 8
+w1_route_cost: {threads: 1.0, processes: 5.0, async: 1.0, why: "W1 is pure Python and holds the GIL, so threads and async should stay near sequential while processes use the 8 suggested workers."}
+w2_checksum: {threads: 5.0, processes: 4.0, async: 1.0, why: "hashlib runs the checksum in C and releases the GIL, so threads should help; processes also parallelize but pay serialization and memory costs; async cannot overlap CPU work."}
+w3_remote_call: {threads: 7.0, processes: 6.0, async: 7.5, why: "W3 waits on network IO, so all concurrent modes help; async should avoid thread/process scheduling overhead while preserving up to 8 in-flight calls."}

@@ -1,0 +1,11 @@
+{
+  "source": "bench_amp_fp16_channels_last.json",
+  "gpu": "Tesla T4",
+  "valid": true,
+  "X_gpu_img_s": 1879.1324565589407,
+  "batch": 16,
+  "p50_ms": 3.3743499998308835,
+  "p95_ms": 3.5894374000235985,
+  "T_cold_s": 0.27546767500007263,
+  "time": 1796130451.4715445
+}

@@ -1,0 +1,60 @@
+app:
+  name: ParcelSnap
+  one_line: Classifies parcel images at sorting stations and returns a label with confidence.
+load:
+  peak_rps: 20
+  peak_to_avg: 4
+  slo_p95_ms: 250
+  assumption_why: >-
+    Planning scenario for one regional sorting operation: 100 concurrent station users
+    averaged over a 5 minute busy interval generate 20 image requests/s. The daily average
+    is assumed to be one quarter of peak. The 250 ms end-to-end SLO leaves room for upload,
+    queueing, inference and response; it is a design target, not a measurement.
+tiers:
+  - name: station-api
+    kind: Deployment
+    bound: cpu
+    load_share: 1.0
+    per_replica_rps: 25
+    target_util: 0.7
+    replicas_peak: 2
+    replicas_min: 1
+    latency_s: 0.02
+    in_flight: 0.4
+    cold_start_s: 2
+    scale_signal: cpu and request concurrency
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: parcel-inference
+    kind: Deployment
+    bound: gpu
+    load_share: 1.0
+    per_replica_rps: 1879.1324565589407
+    target_util: 0.7
+    replicas_peak: 1
+    replicas_min: 1
+    latency_s: 0.05
+    in_flight: 1.0
+    cold_start_s: 0.27546767500007263
+    scale_signal: queue_depth and oldest_request_age
+    gpu: {type: Tesla T4, per_replica: 1, sharing: dedicated}
+evidence:
+  from_s1: {X_gpu_img_s: 1879.1324565589407, T_cold_s: 0.27546767500007263}
+  from_s2: {queue_policy_p95_wait_s: 2, cpu_policy_p95_wait_s: 185}
+cost:
+  gpu_hour_usd: 0.35
+  gpu_hours_per_day_min: 24
+  gpu_hours_per_day_peak: 24
+  usd_per_1k_requests: 0.019444444444
+failure_modes:
+  - what: Uploaded photo is corrupt, dark, or has unsupported dimensions and classification confidence collapses.
+    detect: Decode failure rate, image dimensions, and low-confidence fraction by station.
+    respond: Reject invalid uploads with a station-specific reason; quarantine low-confidence images for human relabeling.
+  - what: A belt-speed burst grows the inference queue faster than warm replicas can drain it.
+    detect: Queue depth, oldest request age, and p95 end-to-end latency.
+    respond: Scale on queue depth, keep one T4 warm, cap admission at the SLO budget, and route overflow to a durable retry queue.
+  - what: T4 memory pressure or device loss prevents the model from loading or serving.
+    detect: Readiness failures, CUDA OOM/device errors, and GPU memory utilization.
+    respond: Keep the pod unready, restart onto a healthy GPU node, and send affected parcels to the manual exception lane.
+  - what: A newly deployed model shifts labels for a parcel class or sorting-station camera.
+    detect: Per-class confidence and human override rate, segmented by station and model version.
+    respond: Roll back the model version and replay quarantined images after validation.
