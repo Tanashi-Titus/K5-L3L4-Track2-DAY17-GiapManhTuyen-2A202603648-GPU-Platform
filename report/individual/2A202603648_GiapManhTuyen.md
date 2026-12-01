@@ -7,9 +7,9 @@
 - Họ và tên: Giáp Mạnh Tuyên
 - MSSV: 2A202603648
 - Lớp: K5 · L3/L4 · Track 2
-- Email: cần tự điền
-- Link repo bài nộp: cần tự điền sau khi push repo cá nhân
-- Ngày học Day17 theo lịch lớp: cần tự xác nhận theo LMS
+- Email: [26ai.tuyengm@vinuni.edu.vn](mailto:26ai.tuyengm@vinuni.edu.vn)
+- Link repo bài nộp: [GitHub](https://github.com/Tanashi-Titus/K5-L3L4-Track2-DAY17-GiapManhTuyen-2A202603648-GPU-Platform)
+- Ngày học Day17 theo lịch lớp: 2026-12-01 (theo xác nhận của học viên)
 - Môi trường S1: Linux x86_64, Tesla T4 15 GiB, NVIDIA driver 580.82.07, Python 3.13.16, PyTorch 2.14.1+cu130, CUDA runtime 13.0, cuDNN 9.2.800.
 - Môi trường S2: Windows 10, Python 3.13.2, 8 worker gợi ý; spawn và local IO check đạt.
 - Nguồn S1: các file kết quả ghi nhận benchmark hợp lệ trên Tesla T4, không dùng fixture. Cần đối chiếu lại code snapshot với các hash trong benchmark trước khi khẳng định đây là kết quả tái lập được từ code hiện tại.
