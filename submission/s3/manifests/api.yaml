@@ -16,7 +16,8 @@ spec:
     spec:
       containers:
         - name: api
-          image: example.invalid/parcelsnap-api:1.0
+          image: parcelsnap-api:1.0
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080

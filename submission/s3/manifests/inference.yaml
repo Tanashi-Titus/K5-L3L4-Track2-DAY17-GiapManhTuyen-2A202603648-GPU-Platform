@@ -16,7 +16,8 @@ spec:
     spec:
       containers:
         - name: classifier
-          image: example.invalid/parcelsnap-inference:1.0
+          image: parcelsnap-inference:1.0
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8081

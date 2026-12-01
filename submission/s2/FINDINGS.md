@@ -2,19 +2,19 @@
 
 ## Predictions vs measurements
 
-I selected eight workers, matching `results/local.json`. Predicted speed-ups were saved in `predictions.yaml` before the matrix run. Measured speed-up is relative to the sequential cell on this Windows 10 laptop (Python 3.13.2). Process startup and the local IO server are included in the measurements.
+The matrix used eight workers, matching the suggestion in `results/local.json`. The prediction file's modification time is before the matrix timestamp. Measured speed-up is relative to the sequential cell on this Windows 10 laptop (Python 3.13.2); process startup and the local IO server are included in the measurements.
 
 | Workload | Mode | Predicted | Measured | What happened |
 |---|---|---:|---:|---|
 | W1 Python route cost | threads | 1.00× | 0.82× | GIL prevents parallel Python bytecode; scheduling adds overhead. |
-| W1 Python route cost | processes | 5.00× | 0.80× | The 16 short tasks do not amortize spawn/startup and serialization costs on this run. |
+| W1 Python route cost | processes | 5.00× | 0.80× | This single run was slower than sequential (8.82 s vs 7.09 s); process-pool startup and distribution overhead erased parallel work. |
 | W1 Python route cost | async | 1.00× | 0.67× | CPU-bound coroutines run on the event-loop thread and add scheduling overhead. |
 | W2 SHA-256 | threads | 5.00× | 5.31× | Hashing runs in C and releases the GIL, allowing threads to use multiple cores. |
-| W2 SHA-256 | processes | 4.00× | 1.63× | Process overhead and copying/scheduling large checksum jobs reduce the gain. |
-| W2 SHA-256 | async | 1.00× | 1.23× | Async does not parallelize synchronous CPU work; the small gain is measurement variation/overhead behavior. |
+| W2 SHA-256 | processes | 4.00× | 1.63× | Each task carries only a seed, not the 160 MB payload; extra processes re-read the 160 MB workload and add startup/memory-bandwidth pressure. |
+| W2 SHA-256 | async | 1.00× | 1.23× | Async does not parallelize this synchronous CPU work; this one-run difference is too small to treat as a real gain without repeats. |
 | W3 remote IO | threads | 7.00× | 7.36× | Threads overlap socket waits effectively. |
 | W3 remote IO | processes | 6.00× | 2.65× | Separate Python processes pay more overhead than needed for socket waits. |
-| W3 remote IO | async | 7.50× | 2.54× | Eight in-flight requests cap concurrency; client/server scheduling and loopback service overhead dominate. |
+| W3 remote IO | async | 7.50× | 2.54× | Eight requests can be in flight, but async still lost to threads in this single run; the matrix does not isolate the cause. |
 
 The strong prediction errors for W1 processes and W3 async are useful: worker count alone does not predict speed-up. Task size, process startup, concurrency caps and the service itself matter. Full raw timings are in [`results/s2/matrix.json`](../../results/s2/matrix.json).
 
@@ -28,6 +28,6 @@ The four spawned workers processed all **6,000 parcels exactly once**, with zero
 
 ## Queue scaling vs CPU scaling
 
-On the same seeded replay (seed 648, S1 cold start 0.275 s), the CPU policy stayed at one worker because observed CPU was low even as the IO queue grew. It reached **185 s p95 wait**, **270 worker-seconds**, and cost **39,679.8** under the lab's worker-second plus lateness formula. The queue policy grew workers in response to backlog and cold-start needs: **2 s p95 wait**, **660 worker-seconds**, and cost **660**. The extra 390 worker-seconds cut the queue-policy cost by about **98.3%** in this replay because it avoided a large lateness penalty. This single public-seed result is evidence for the queue signal, not a guarantee for every trace; the public/hidden-seed policy replay in the grader is separate.
+On the student-derived replay (seed 1836, S1 cold start 0.275 s), the CPU policy stayed at one worker because observed CPU was low even as the IO queue grew. It reached **137 s p95 wait**, **220 worker-seconds**, and cost **23,620** under the lab's worker-second plus lateness formula. The queue policy grew workers in response to backlog and cold-start needs: **1 s p95 wait**, **430 worker-seconds**, and cost **430**. The extra 210 worker-seconds avoided a large lateness penalty in this replay. This is one trace, not a guarantee for every workload; the grader also replays the policy on public and hidden seeds.
 
 Evidence: [`results/s2/autoscale_cpu_sim.json`](../../results/s2/autoscale_cpu_sim.json), [`results/s2/autoscale_queue_sim.json`](../../results/s2/autoscale_queue_sim.json), and [`results/s2.json`](../../results/s2.json).

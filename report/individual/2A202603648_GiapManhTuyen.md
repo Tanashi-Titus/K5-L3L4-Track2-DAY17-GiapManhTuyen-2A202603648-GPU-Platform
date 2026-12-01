@@ -12,7 +12,7 @@
 - Ngày học Day17 theo lịch lớp: cần tự xác nhận theo LMS
 - Môi trường S1: Linux x86_64, Tesla T4 15 GiB, NVIDIA driver 580.82.07, Python 3.13.16, PyTorch 2.14.1+cu130, CUDA runtime 13.0, cuDNN 9.2.800.
 - Môi trường S2: Windows 10, Python 3.13.2, 8 worker gợi ý; spawn và local IO check đạt.
-- Nguồn S1: benchmark GPU thật trên Tesla T4, không dùng fixture.
+- Nguồn S1: các file kết quả ghi nhận benchmark hợp lệ trên Tesla T4, không dùng fixture. Cần đối chiếu lại code snapshot với các hash trong benchmark trước khi khẳng định đây là kết quả tái lập được từ code hiện tại.
 
 ## 2. Tóm tắt cách làm
 
@@ -37,7 +37,7 @@ Học viên tự viết phần tóm tắt đường đi từ profile đến tố
 - Phân tích: [FINDINGS.md](../../submission/s2/FINDINGS.md)
 - Export: [s2.json](../../results/s2.json)
 - Kết quả chi tiết: [matrix](../../results/s2/matrix.json), [scaling](../../results/s2/scale_w1_processes.json), [shard](../../results/s2/shard.json), [CPU autoscale](../../results/s2/autoscale_cpu_sim.json), [queue autoscale](../../results/s2/autoscale_queue_sim.json).
-- Matrix đạt 12/12 ô; shard xử lý 6.000/6.000 kiện, không trùng/mất, imbalance 1.03×. Trong replay seed 648, p95 wait của CPU policy là 185 s và queue policy là 2 s.
+- Matrix đạt 12/12 ô; shard xử lý 6.000/6.000 kiện, không trùng/mất, imbalance 1.03×. Trong replay seed 1836 (sinh từ MSSV), p95 wait của CPU policy là 137 s và queue policy là 1 s.
 
 ### S3 — Thiết kế scale
 
@@ -60,6 +60,8 @@ Học viên tự ghi các khó khăn đã gặp và cách xác nhận đã xử 
 - S3: 19/19 consistency checks đạt.
 - Public self-check: 61/67 điểm script. Đây là điểm ước tính, không phải điểm chính thức.
 - S1 inference speed-up hiện 1.38× so baseline, dưới floor tự kiểm 3.0× của Tesla T4. Rubric ghi ngưỡng GPU hiện chưa hiệu chuẩn chính thức.
+- Dự đoán S2 được lưu trước thời điểm matrix theo timestamp, nhưng commit chứa file dự đoán được tạo sau lần đo; điều kiện commit-trước-matrix chưa được chứng minh.
+- `pipeline_sha` trong các benchmark S1 không trùng hash của `lab/s1/pipeline.py` hiện tại; cần khôi phục snapshot tương ứng hoặc chạy lại trên GPU với code hiện tại.
 - Bonus chưa được ghi nhận: xem [BONUS.md](../../submission/BONUS.md); chỉ bổ sung điểm khi có kết quả chạy và giải thích tương ứng.
 - Công cụ AI: Codex được dùng để hỗ trợ sửa code, phân tích kết quả và chuẩn bị chỉ mục bằng chứng. Học viên cần rà soát các thay đổi và tuân thủ quy định của lớp trước khi nộp.
 

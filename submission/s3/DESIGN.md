@@ -2,19 +2,19 @@
 
 ## 1. Application and load
 
-ParcelSnap accepts a parcel photo from a sorting-station camera, validates and normalizes it, queues it for inference, then returns one of ten parcel-image labels and a confidence score. The design scenario is **20 images/s at peak**, or 100 concurrent station users averaging one image every five seconds. I assume average traffic is one quarter of peak (5 images/s), based on shifts and quiet periods at a regional facility. The **250 ms p95** target is an end-to-end planning SLO; it is not claimed as a measured production result.
+ParcelSnap accepts a parcel photo from a sorting-station camera, validates and normalizes it, queues it for inference, then returns one of ten parcel-image labels and a confidence score. The planning scenario is **20 images/s at peak**: 100 concurrent stations, each sending one image every five seconds. The assumed daily average is one quarter of peak (5 images/s); this is a scenario assumption, not a figure from station traffic logs. The **250 ms p95** target is a planning SLO, not a measured production result.
 
 ## 2. Bottleneck and evidence
 
 At the measured batch size of 16, the selected Tesla T4 path reached **1,879 img/s**, with **3.59 ms p95 batch latency**, **0.275 s cold start**, and 100% prediction agreement. The compiled variant reached 1,964 img/s but took 21.76 s to cold start, so this design uses the non-compiled AMP + channels-last result. These are lab benchmark numbers; the design assumes the service uses bounded micro-batches and needs a separate single-image/load test before deployment.
 
-The S2 laptop results show why the API and inference tiers need different signals. Threads sped up socket IO 7.36×, while the CPU autoscaler saw low CPU and let p95 queue wait reach 185 s. The queue policy brought that replay to 2 s p95 at the cost of 660 rather than 270 worker-seconds. That supports scaling inference on queue depth and oldest-item age, not CPU alone.
+The S2 laptop results show why the API and inference tiers need different signals. Threads sped up socket IO 7.36×, while the CPU autoscaler saw low CPU and let p95 queue wait reach 137 s. The queue policy brought that student-seeded replay to 1 s p95 at the cost of 430 rather than 220 worker-seconds. This synthetic worker result motivates a queue signal; its wait times do not predict this image service's latency.
 
 ## 3. Sizing
 
 The CPU API is assumed to sustain 25 requests/s per replica at 70% target utilization. At peak it needs `ceil(20 / (25 × 0.7)) = 2` replicas. Its assumed service time is 20 ms, so Little's Law gives `L = 20 × 0.02 = 0.4` requests in flight. Keep one replica at minimum.
 
-For inference, use the measured throughput `X = 1,879.13 images/s` at 70% target utilization. At 20 images/s, `ceil(20 / (1,879.13 × 0.7)) = 1` GPU replica. Its estimated request residence time is 50 ms including micro-batch wait and response handling, so `L = 20 × 0.05 = 1` request. Keep one replica warm because cold start is 0.275 s, slightly above the 250 ms end-to-end SLO. Peak headroom during one cold start is `λ × T_cold = 20 × 0.275 = 5.51` images; the warm replica handles traffic during replacement. These figures are planning assumptions except for the S1 benchmark inputs.
+For inference, the checker input is the measured batch-16 throughput `X = 1,879.13 images/s` at 70% target utilization. At 20 images/s, the arithmetic gives `ceil(20 / (1,879.13 × 0.7)) = 1` GPU replica, but this is only a preliminary capacity estimate: the S1 run did not measure single-image throughput, and waiting to fill a batch of 16 would violate the 250 ms SLO at this arrival rate. The service must flush partial batches on a short timer and verify single-image and burst behavior before treating one replica as sufficient. Its planning residence time is 50 ms including bounded micro-batch wait and response handling, so `L = 20 × 0.05 = 1` request. Keep one replica warm because measured cold start is 0.275 s, slightly above the SLO. Peak headroom during one cold start is `λ × T_cold = 20 × 0.275 = 5.51` images; the warm replica handles traffic during replacement.
 
 ## 4. Architecture and scaling
 
@@ -28,7 +28,7 @@ flowchart LR
   GPU --> DLQ[Low-confidence / failed-image review]
 ```
 
-The API is a Kubernetes Deployment scaled by CPU and request concurrency. The inference service is a Deployment scaled by queue depth and oldest request age, with a floor of one ready replica. Queue-based scaling reacts to work waiting for service; CPU is low in the lab's IO-bound simulation even when its queue is unhealthy. The readiness probe only succeeds after weights are loaded and a warm-up inference succeeds.
+The API is a Kubernetes Deployment scaled by CPU and request concurrency. The inference service is a Deployment scaled by queue depth and oldest request age, with a floor of one ready replica. Queue-based scaling reacts to work waiting for service; CPU is low in the lab's IO-bound simulation even when its queue is unhealthy. The readiness probe only succeeds after weights are loaded and a warm-up inference succeeds. The HPA references `inference_queue_depth`; a cluster must install a custom-metrics adapter that exports this metric.
 
 ## 5. GPU choice and sharing
 
@@ -36,7 +36,7 @@ Use one dedicated Tesla T4 per inference replica. At the assumed 20 images/s pea
 
 ## 6. Manifests
 
-The files in `manifests/` define the CPU API Deployment/Service, GPU inference Deployment/Service, and queue-depth autoscaling policy. The inference `readinessProbe` calls `/health/ready`; the application must return success only after weights load and warm-up completes. The T4 request is an integer resource quantity.
+The files in `manifests/` define the CPU API Deployment/Service, GPU inference Deployment/Service, and queue-depth autoscaling policy. The image tags are local build targets and must be built and available on the cluster before applying the manifests. The inference `readinessProbe` calls `/health/ready`; the application must return success only after weights load and warm-up completes. The T4 request is an integer resource quantity. The HPA also requires a custom-metrics adapter for `inference_queue_depth`.
 
 ## 7. Failure modes
 
@@ -49,8 +49,8 @@ The files in `manifests/` define the CPU API Deployment/Service, GPU inference D
 
 For a transparent planning estimate, assume a T4 costs **$0.35 per GPU-hour** (an input to this exercise, not a provider quote). The design keeps one GPU warm all day, so both minimum and peak allocation are 24 GPU-hours/day, or **$8.40/day**. With 5 average images/s (432,000/day), that is about **$0.0194 per 1,000 images** when the full daily warm capacity is charged to average daily volume. At peak 20 images/s, the same GPU-hour rate amortizes to $0.0049 per 1,000 images.
 
-A cheaper option is a CPU-only quantized model or scale-to-zero GPU. It lowers GPU spend but needs a new throughput/accuracy benchmark; CPU inference likely needs more replicas, while scale-to-zero adds the measured cold start before the first image can be served. I would only use either option for an offline/manual lane whose latency target can absorb that delay.
+A cheaper option is a CPU-only quantized model or scale-to-zero GPU. It lowers GPU spend but needs a new throughput/accuracy benchmark; CPU inference likely needs more replicas, while scale-to-zero adds the measured cold start before the first image can be served. These options fit an offline/manual lane whose latency target can absorb that delay.
 
 ## Assumptions and limits
 
-The load profile, API throughput, 50 ms inference residence time and GPU-hour price are explicit design assumptions. S1 throughput was measured with batch 16 on a shared T4 environment, and S2 ran on an 8-worker Windows laptop; neither is a production load test. The peak design intentionally provisions only one GPU because the measured rate is much higher than the assumed peak. Revisit the size after testing real camera images, one-image latency, queue bursts and node failure.
+The load profile, API throughput, 50 ms inference residence time and GPU-hour price are explicit design assumptions. S1 throughput was measured with batch 16 on a shared T4 environment, and S2 ran on an 8-worker Windows laptop; neither is a production load test. The one-GPU result is provisional until a single-image, bounded-batch load test confirms the 250 ms SLO. Revisit the size after testing real camera images, queue bursts and node failure.
