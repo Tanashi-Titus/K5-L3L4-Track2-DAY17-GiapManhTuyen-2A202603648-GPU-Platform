@@ -1,6 +1,6 @@
 # Báo cáo cá nhân · Lab 17
 
-> Bản này ghi thông tin định danh và chỉ mục bằng chứng có trong repo. Học viên cần tự xác nhận thông tin lịch lớp, repo/LMS, và tự viết phần phản tư cá nhân trước khi nộp.
+> Báo cáo được Codex hỗ trợ tổng hợp từ code và log hiện có; các giả định và giới hạn chưa xác minh được ghi rõ bên dưới.
 
 ## 1. Thông tin học viên
 
@@ -16,7 +16,7 @@
 
 ## 2. Tóm tắt cách làm
 
-Học viên tự viết phần tóm tắt đường đi từ profile đến tối ưu pipeline, phép đo song song, policy scale và thiết kế S3; nêu phần nào tự thực hiện và giới hạn còn lại.
+Phần S1 có profile baseline, pipeline hiện dùng AMP và channels-last, cùng các log benchmark T4. Đối chiếu Git cho thấy ba log đầu dùng đúng hash source starter; log compile dùng hash không có snapshot. Vì vậy kết quả S1 chưa chứng minh được các thay đổi tối ưu, dù checker đọc các JSON là hợp lệ. S2 đã đo matrix, đường scaling, shard và hai policy autoscale; dự đoán được lưu trước matrix theo timestamp nhưng commit chứa nó được tạo sau phép đo. S3 có thiết kế hai tầng và vượt checker nhất quán, nhưng tải, API throughput, độ trễ 50 ms và giá GPU là giả định thiết kế.
 
 ## 3. Kết quả và bằng chứng
 
@@ -29,7 +29,7 @@ Học viên tự viết phần tóm tắt đường đi từ profile đến tố
 - Profile: [profile_baseline_summary.json](../../results/s1/profile_baseline_summary.json)
 - Các tag tối ưu: `amp_fp16`, `amp_fp16_channels_last`, `amp_fp16_channels_last_compile`.
 - Tag export: `amp_fp16_channels_last`; đạt 1,879 img/s, p95 3.59 ms, cold start 0.275 s và 100% prediction agreement.
-- Tag compile đạt 1,964 img/s nhưng cold start 21.758 s; phân tích đánh đổi ở OPTIMISE.
+- Log mang tag compile ghi 1,964 img/s và cold start 21.758 s, nhưng hash source không có snapshot nên đây chỉ là số liệu raw, chưa thể xác nhận là hiệu quả của compile; chi tiết ở [OPTIMISE](../../submission/s1/OPTIMISE.md).
 
 ### S2 — Cụm worker
 
@@ -48,11 +48,11 @@ Học viên tự viết phần tóm tắt đường đi từ profile đến tố
 
 ## 4. Quyết định kỹ thuật
 
-Học viên tự bổ sung lý do cá nhân và chuẩn bị giải thích một con số trong vấn đáp. Các số đo, công thức sizing và giả định hiện có trong [OPTIMISE](../../submission/s1/OPTIMISE.md), [FINDINGS](../../submission/s2/FINDINGS.md) và [DESIGN](../../submission/s3/DESIGN.md).
+Đường scaling W1 đạt cao nhất ở bốn process: 2.46× so với một process; tám process giảm còn 2.00×. Fit Amdahl xấp xỉ cho `s = 0.35`, có giới hạn do overhead process làm mô hình lý tưởng kém chính xác. Queue policy trên seed 1836 đạt p95 wait 1 s với 430 worker-seconds, so với CPU policy 137 s và 220 worker-seconds. S3 chọn queue depth/oldest-item age làm tín hiệu scale vì queue policy xử lý backlog tốt hơn trên trace mô phỏng này. Các số S1 chưa dùng để khẳng định tối ưu vì mismatch hash đã nêu.
 
 ## 5. Khó khăn và cách xử lý
 
-Học viên tự ghi các khó khăn đã gặp và cách xác nhận đã xử lý. Trong phiên tự kiểm của repo, các lệnh CLI cần `PYTHONIOENCODING=utf-8` trên PowerShell để in ký tự Unicode.
+PowerShell mặc định dùng cp1252 nên các lệnh CLI lỗi khi in ký tự Unicode; chạy lại với `PYTHONIOENCODING=utf-8` thì các checker hoạt động. Gloo có trong PyTorch CPU nhưng không khởi tạo được transport trên Windows; lỗi cụ thể và script thử được ghi ở [BONUS.md](../../submission/BONUS.md). Laptop không có GPU, nên chưa thể chạy lại S1 với source hiện tại. Git history cũng không có snapshot cho hash compile `fa588b56e8d66436`.
 
 ## 6. Tự đánh giá
 
@@ -67,4 +67,4 @@ Học viên tự ghi các khó khăn đã gặp và cách xác nhận đã xử 
 
 ## 7. Tài liệu tham khảo
 
-Code, dữ liệu CIFAR-10 và hướng dẫn trong repo đề bài; số đo được dẫn từ các file `results/` ở trên. Học viên tự bổ sung các nguồn ngoài repo đã dùng, nếu có.
+Hướng dẫn, source và rubric của repo bài lab; raw numbers được dẫn từ `results/s1/`, `results/s2/` và các file export. Bộ dữ liệu S1 là tập con CIFAR-10 được `lab/s1/prepare_data.py` tạo theo seed 17. Giá T4 `$0.35/GPU-hour` trong S3 là giả định của bài thiết kế, không phải báo giá nhà cung cấp.
